@@ -1,15 +1,38 @@
 import Foundation
 import os
 
-/// A message the user wrote that hasn't reached the server yet.
+/// A message the user wrote that hasn't reached the server yet. Pictures are inlined, the
+/// same as a queued feedback's screenshots.
 struct PendingMessage: OutboxItem, Identifiable {
     var idempotencyKey: String
     var threadID: String
     var body: String
     var queuedAt: Date
     var attempts: Int
+    /// Optional so a message queued by a version without pictures still decodes.
+    var images: [Image]?
 
     var id: String { idempotencyKey }
+
+    struct Image: Codable, Sendable, Equatable {
+        /// What the picture is uploaded under: derived from the message's own key, so a
+        /// replay re-uploads to the same place instead of adding a second copy.
+        var uploadKey: String
+        var data: Data
+        var contentType: String
+    }
+
+    init(idempotencyKey: String, threadID: String, body: String, queuedAt: Date,
+         attempts: Int, images: [Attachment] = []) {
+        self.idempotencyKey = idempotencyKey
+        self.threadID = threadID
+        self.body = body
+        self.queuedAt = queuedAt
+        self.attempts = attempts
+        self.images = images.isEmpty ? nil : images.enumerated().map { index, image in
+            Image(uploadKey: "\(idempotencyKey)-\(index)", data: image.data, contentType: image.contentType)
+        }
+    }
 }
 
 /// The conversation side of RaterKit: reading threads, writing back, and the queue of
@@ -51,10 +74,7 @@ actor ConversationService {
     /// twice when the queue replays it.
     func send(_ message: PendingMessage) async throws -> ThreadMessage {
         do {
-            let sent = try await client.postMessage(
-                threadID: message.threadID,
-                body: ThreadMessageBody(idempotencyKey: message.idempotencyKey, body: message.body)
-            )
+            let sent = try await post(message)
             await outbox.remove(message.idempotencyKey)
             return sent
         } catch {
@@ -82,10 +102,7 @@ actor ConversationService {
     func flush() async {
         for item in await outbox.pending() {
             do {
-                _ = try await client.postMessage(
-                    threadID: item.threadID,
-                    body: ThreadMessageBody(idempotencyKey: item.idempotencyKey, body: item.body)
-                )
+                _ = try await post(item)
                 await outbox.remove(item.idempotencyKey)
             } catch {
                 // A 4xx means the message itself won't ever go — the thread was deleted or
@@ -101,11 +118,48 @@ actor ConversationService {
         }
     }
 
+    /// Pictures first, then the message naming them. Every step is idempotent, so a replay
+    /// after any failure just repeats the lot.
+    private func post(_ message: PendingMessage) async throws -> ThreadMessage {
+        let images = message.images ?? []
+        for image in images {
+            try await client.uploadMessageImage(
+                threadID: message.threadID, key: image.uploadKey,
+                data: image.data, contentType: image.contentType
+            )
+        }
+        return try await client.postMessage(
+            threadID: message.threadID,
+            body: ThreadMessageBody(
+                idempotencyKey: message.idempotencyKey, body: message.body,
+                attachments: images.map(\.uploadKey)
+            )
+        )
+    }
+
+    /// The bytes of a picture in a conversation, from memory when it was shown before.
+    /// A picture never changes under its id, so nothing here goes stale.
+    func image(threadID: String, attachmentID: String) async throws -> Data {
+        if let cached = imageCache.object(forKey: attachmentID as NSString) {
+            return cached as Data
+        }
+        let data = try await client.fetchAttachment(threadID: threadID, attachmentID: attachmentID)
+        imageCache.setObject(data as NSData, forKey: attachmentID as NSString, cost: data.count)
+        return data
+    }
+
+    private let imageCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 40 * 1024 * 1024
+        return cache
+    }()
+
     /// Erases everything this device sent from the server, then forgets the token, so
     /// whatever is sent next starts a history of its own.
     func deleteHistory() async throws {
         try await client.deleteHistory()
         await outbox.clear()
+        imageCache.removeAllObjects()
         reporter.reset()
     }
 }

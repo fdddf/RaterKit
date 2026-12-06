@@ -146,14 +146,30 @@ struct ThreadPage: Decodable, Sendable {
     }
 }
 
+/// A picture in a conversation — one of the feedback's screenshots, or one sent with a
+/// message. Fetched by id through `GET /v1/threads/:id/attachments/:attachmentID`.
+struct ThreadAttachment: Decodable, Sendable, Equatable, Identifiable {
+    var id: String
+    var contentType: String
+    var bytes: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, bytes
+        case contentType = "content_type"
+    }
+}
+
 /// The header of `GET /v1/threads/:id` — the summary plus the opening message in full.
 struct ThreadDetail: Decodable, Sendable, Equatable {
     var summary: ThreadSummary
     var message: String
     var attachmentCount: Int
+    /// The feedback's screenshots. Empty from a server that predates pictures in
+    /// conversations, which reports only `attachmentCount`.
+    var attachments: [ThreadAttachment]
 
     enum CodingKeys: String, CodingKey {
-        case message
+        case message, attachments
         case attachmentCount = "attachment_count"
     }
 
@@ -163,6 +179,7 @@ struct ThreadDetail: Decodable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         message = try container.decode(String.self, forKey: .message)
         attachmentCount = try container.decode(Int.self, forKey: .attachmentCount)
+        attachments = try container.decodeIfPresent([ThreadAttachment].self, forKey: .attachments) ?? []
     }
 }
 
@@ -173,14 +190,36 @@ struct ThreadMessage: Decodable, Sendable, Equatable, Identifiable {
     var id: String
     /// `user` or `admin`.
     var author: String
+    /// Empty for a message that is only pictures.
     var body: String
     var createdAt: Date
+    var attachments: [ThreadAttachment]
 
     var isFromUser: Bool { author == "user" }
 
     enum CodingKeys: String, CodingKey {
-        case seq, id, author, body
+        case seq, id, author, body, attachments
         case createdAt = "created_at"
+    }
+
+    init(seq: Int64, id: String, author: String, body: String, createdAt: Date,
+         attachments: [ThreadAttachment] = []) {
+        self.seq = seq
+        self.id = id
+        self.author = author
+        self.body = body
+        self.createdAt = createdAt
+        self.attachments = attachments
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try container.decode(Int64.self, forKey: .seq)
+        id = try container.decode(String.self, forKey: .id)
+        author = try container.decode(String.self, forKey: .author)
+        body = try container.decode(String.self, forKey: .body)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        attachments = try container.decodeIfPresent([ThreadAttachment].self, forKey: .attachments) ?? []
     }
 }
 
@@ -194,9 +233,11 @@ struct ThreadResponse: Decodable, Sendable {
 struct ThreadMessageBody: Encodable, Sendable {
     var idempotencyKey: String
     var body: String
+    /// Upload keys of the pictures already sent with `PUT /v1/threads/:id/uploads/:key`.
+    var attachments: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case body
+        case body, attachments
         case idempotencyKey = "idempotency_key"
     }
 }

@@ -164,7 +164,18 @@ private struct ThreadRow: View {
             }
 
             HStack(alignment: .top) {
-                Text(thread.preview)
+                Group {
+                    if thread.preview.isEmpty {
+                        // The latest message is only pictures.
+                        Label {
+                            Text("rater.thread.photo", bundle: .module)
+                        } icon: {
+                            Image(systemName: "photo")
+                        }
+                    } else {
+                        Text(thread.preview)
+                    }
+                }
                     .font(.subheadline)
                     .foregroundStyle(isUnread ? .primary : .secondary)
                     .lineLimit(2)

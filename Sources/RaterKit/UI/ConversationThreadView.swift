@@ -6,6 +6,8 @@ struct ConversationThreadView: View {
     @State private var model: ConversationThreadModel
     @State private var rater = Rater.shared
     @State private var failedMessage: OutgoingMessage?
+    @State private var viewedImage: ViewedImage?
+    @State private var imageError: String?
     @FocusState private var isComposerFocused: Bool
 
     init(threadID: String, summary: ThreadSummary?) {
@@ -39,6 +41,9 @@ struct ConversationThreadView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.run() }
+        .fullScreenCover(item: $viewedImage) { viewed in
+            ThreadImageViewer(image: viewed.image)
+        }
         .confirmationDialog(
             Text("rater.thread.notSent", bundle: .module),
             isPresented: Binding(get: { failedMessage != nil }, set: { if !$0 { failedMessage = nil } }),
@@ -74,9 +79,12 @@ struct ConversationThreadView: View {
                 LazyVStack(spacing: 10) {
                     if let detail = model.detail {
                         Bubble(isMine: true, accent: accent) {
+                            media(detail.attachments.map(ThreadImageSource.remote))
+                        } content: {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(detail.message)
-                                if detail.attachmentCount > 0 {
+                                LinkedText(text: detail.message, linkColor: .white)
+                                // A server without pictures in conversations only counts them.
+                                if detail.attachments.isEmpty, detail.attachmentCount > 0 {
                                     Label {
                                         Text(detail.attachmentCount, format: .number)
                                     } icon: {
@@ -94,8 +102,10 @@ struct ConversationThreadView: View {
                     }
 
                     ForEach(model.messages) { message in
-                        Bubble(isMine: message.isFromUser, accent: accent) {
-                            Text(message.body)
+                        Bubble(isMine: message.isFromUser, accent: accent, hasText: !message.body.isEmpty) {
+                            media(message.attachments.map(ThreadImageSource.remote))
+                        } content: {
+                            LinkedText(text: message.body, linkColor: message.isFromUser ? .white : accent)
                         } footer: {
                             Text(message.createdAt, format: .dateTime.month().day().hour().minute())
                         }
@@ -140,9 +150,25 @@ struct ConversationThreadView: View {
 
     private static let bottomID = "rater.thread.bottom"
 
+    @ViewBuilder
+    private func media(_ sources: [ThreadImageSource]) -> some View {
+        if !sources.isEmpty {
+            ThreadImageGrid(
+                sources: sources,
+                load: { [model] in try await model.imageData(for: $0) },
+                onOpen: { viewedImage = ViewedImage(image: $0) }
+            )
+        }
+    }
+
     private func outgoingBubble(_ message: OutgoingMessage) -> some View {
-        Bubble(isMine: true, accent: accent, isFaded: true) {
-            Text(message.pending.body)
+        let local = (message.pending.images ?? []).map {
+            ThreadImageSource.local(id: $0.uploadKey, data: $0.data)
+        }
+        return Bubble(isMine: true, accent: accent, isFaded: true, hasText: !message.pending.body.isEmpty) {
+            media(local)
+        } content: {
+            LinkedText(text: message.pending.body, linkColor: .white)
         } footer: {
             switch message.state {
             case .sending:
@@ -170,7 +196,35 @@ struct ConversationThreadView: View {
     // MARK: - Composer
 
     private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !model.draftImages.isEmpty {
+                ComposerImageStrip(images: $model.draftImages)
+            }
+            if let imageError {
+                Label(imageError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+            composerRow
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var composerRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            ComposerPhotoButton(
+                images: $model.draftImages,
+                maxCount: ConversationThreadModel.maxImages,
+                maxDimension: rater.attachmentMaxDimension,
+                quality: rater.attachmentQuality,
+                accent: accent,
+                onError: { imageError = $0 }
+            )
+            .padding(.bottom, 2)
+            .onChange(of: model.draftImages.count) { imageError = nil }
+
             TextField(
                 String(localized: "rater.thread.placeholder", defaultValue: "Write a reply…", bundle: .module),
                 text: $model.draft,
@@ -196,33 +250,28 @@ struct ConversationThreadView: View {
             .disabled(!model.canSend)
             .accessibilityLabel(Text("rater.form.send", bundle: .module))
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
     }
 }
 
 /// A chat bubble. The user's own words sit on the trailing side in the accent color;
-/// yours sit on the leading side in a neutral fill.
-private struct Bubble<Content: View, Footer: View>: View {
+/// yours sit on the leading side in a neutral fill. Pictures sit above the words, outside
+/// the colored fill, the way chat apps show them.
+private struct Bubble<Media: View, Content: View, Footer: View>: View {
     let isMine: Bool
     let accent: Color
     var isFaded = false
+    /// False for a message that is only pictures: no empty colored pill under them.
+    var hasText = true
+    @ViewBuilder let media: Media
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
 
     var body: some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
-            content
-                .font(.body)
-                .foregroundStyle(isMine ? Color.white : Color.primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(isMine ? accent : Color(.secondarySystemBackground))
-                )
+            media
                 .opacity(isFaded ? 0.6 : 1)
+
+            if hasText { text }
 
             footer
                 .font(.caption2)
@@ -231,5 +280,26 @@ private struct Bubble<Content: View, Footer: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
         .padding(isMine ? .leading : .trailing, 48)
+    }
+
+    private var text: some View {
+        content
+            .font(.body)
+            .foregroundStyle(isMine ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(isMine ? accent : Color(.secondarySystemBackground))
+            )
+            .opacity(isFaded ? 0.6 : 1)
+    }
+}
+
+extension Bubble where Media == EmptyView {
+    init(isMine: Bool, accent: Color, isFaded: Bool = false, hasText: Bool = true,
+         @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.init(isMine: isMine, accent: accent, isFaded: isFaded, hasText: hasText,
+                  media: { EmptyView() }, content: content, footer: footer)
     }
 }

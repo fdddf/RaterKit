@@ -105,11 +105,15 @@ final class ConversationThreadModel {
     private(set) var outgoing: [OutgoingMessage] = []
     private(set) var errorMessage: String?
     var draft = ""
+    /// Pictures waiting in the composer, already compressed.
+    var draftImages: [Attachment] = []
 
     private let rater: Rater
     static let pollInterval: Duration = .seconds(5)
     /// The server's cap on one message.
     static let maxCharacters = 4000
+    /// The server's cap on pictures in one message.
+    static let maxImages = 4
 
     init(threadID: String, summary: ThreadSummary?, rater: Rater = .shared) {
         self.threadID = threadID
@@ -123,7 +127,9 @@ final class ConversationThreadModel {
 
     var canSend: Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !text.isEmpty && text.count <= Self.maxCharacters
+        return (!text.isEmpty || !draftImages.isEmpty)
+            && text.count <= Self.maxCharacters
+            && draftImages.count <= Self.maxImages
     }
 
     /// The whole life of the screen: replay anything queued for this thread, then poll
@@ -171,10 +177,12 @@ final class ConversationThreadModel {
     func send() async {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend else { return }
+        let images = draftImages
         draft = ""
+        draftImages = []
         let message = PendingMessage(
             idempotencyKey: UUID().uuidString, threadID: threadID,
-            body: body, queuedAt: Date(), attempts: 0
+            body: body, queuedAt: Date(), attempts: 0, images: images
         )
         outgoing.append(OutgoingMessage(pending: message, state: .sending))
         await deliver(message)
@@ -203,6 +211,12 @@ final class ConversationThreadModel {
             let queued = (error as? RaterError)?.isRetryable ?? true
             setState(.failed(queued: queued), for: message.id)
         }
+    }
+
+    /// Bytes of a picture in this conversation, for the bubbles to draw.
+    func imageData(for attachment: ThreadAttachment) async throws -> Data {
+        guard let service = rater.conversationService else { throw RaterError.notConfigured }
+        return try await service.image(threadID: threadID, attachmentID: attachment.id)
     }
 
     private func setState(_ state: OutgoingMessage.State, for id: String) {

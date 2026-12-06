@@ -94,6 +94,7 @@ Button("My feedback") { showsConversations = true }
 ```
 
 - `Rater.shared.unreadCount` is observable. RaterKit refreshes it at launch, whenever the app returns to the foreground, and as conversations are read — but only once the device has sent feedback (`hasConversations`), so an app whose users never write in sends no extra requests.
+- Both sides can send pictures (up to 4 per message, compressed on the device like feedback screenshots) and links. Web addresses, email addresses and phone numbers in a message become tappable. The feedback's own screenshots show in the conversation too. Pictures need a rater-collector with migration `0004_message_attachments`.
 - Conversations poll: every 5 seconds while one is open, every 15 while the list is. Nothing runs in the background, and there are no push notifications.
 - Messages written offline are queued like submissions and sent when the network returns.
 - Ownership is per install: a random token kept in the Keychain, sent with each feedback. It survives a reinstall and moves with an encrypted backup, but not to another device.

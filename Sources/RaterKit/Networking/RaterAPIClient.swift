@@ -141,6 +141,23 @@ public actor RaterAPIClient {
         return try decode(ThreadMessageResponse.self, from: data).message
     }
 
+    /// Step one of sending a picture: the image itself, under a key the message will name.
+    /// Repeating it under the same key replaces the picture rather than adding one.
+    func uploadMessageImage(threadID: String, key: String, data: Data, contentType: String) async throws {
+        var request = try conversationRequest("v1/threads/\(threadID)/uploads/\(key)", method: "PUT")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        _ = try await perform(request)
+    }
+
+    /// The bytes of a picture in the conversation, the feedback's screenshots included.
+    func fetchAttachment(threadID: String, attachmentID: String) async throws -> Data {
+        let (data, _) = try await perform(
+            try conversationRequest("v1/threads/\(threadID)/attachments/\(attachmentID)")
+        )
+        return data
+    }
+
     func markRead(threadID: String, seq: Int64) async throws {
         var request = try conversationRequest("v1/threads/\(threadID)/read", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

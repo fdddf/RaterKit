@@ -228,3 +228,105 @@ private struct UnavailableTokenStore: ReporterTokenStore {
     func token() -> String? { nil }
     func reset() {}
 }
+
+@Suite("Conversations: pictures and links")
+struct ConversationMediaTests {
+
+    private static let imageMessageJSON = """
+    {"message":{"seq":11,"id":"msg_4","author":"user","body":"","created_at":1791010118000,
+     "attachments":[{"id":"matt_1","content_type":"image/jpeg","bytes":1234}]},"duplicate":false}
+    """
+
+    private func pendingWithImages(_ count: Int, body: String = "") throws -> PendingMessage {
+        let image = Attachment(data: Data([0xFF, 0xD8, 0xFF]), contentType: "image/jpeg", thumbnail: nil)
+        return PendingMessage(
+            idempotencyKey: "key-\(UUID().uuidString)", threadID: "fb_abc", body: body,
+            queuedAt: Date(), attempts: 0, images: Array(repeating: image, count: count)
+        )
+    }
+
+    @Test("decodes pictures on messages and on the opening feedback, and their absence")
+    func decodesAttachments() async throws {
+        let json = """
+        {"thread":{"id":"fb_abc","created_at":1,"last_message_at":2,"status":"open","category":null,
+         "preview":"","last_author":"admin","unread_count":0,"message":"Crash","attachment_count":1,
+         "attachments":[{"id":"att_1","content_type":"image/png","bytes":10}]},
+         "messages":[
+          {"seq":1,"id":"msg_1","author":"admin","body":"","created_at":2,
+           "attachments":[{"id":"matt_1","content_type":"image/jpeg","bytes":20}]},
+          {"seq":2,"id":"msg_2","author":"user","body":"old server","created_at":3}]}
+        """
+        let transport = MockTransport([.init(json: json)])
+        let response = try await makeClient(transport).fetchThread(id: "fb_abc")
+        #expect(response.thread.attachments.map(\.id) == ["att_1"])
+        #expect(response.messages[0].attachments.first?.contentType == "image/jpeg")
+        #expect(response.messages[1].attachments.isEmpty)
+    }
+
+    @Test("uploads every picture before the message, which then names them in order")
+    func uploadsThenPosts() async throws {
+        let transport = MockTransport([
+            .init(status: 201, json: "{}"), .init(status: 201, json: "{}"),
+            .init(status: 201, json: Self.imageMessageJSON),
+        ])
+        let message = try pendingWithImages(2)
+        let sent = try await makeService(transport, outbox: makeOutbox()).send(message)
+        #expect(sent.attachments.count == 1)
+
+        let paths = transport.requests.map { "\($0.httpMethod ?? "") \($0.url?.path() ?? "")" }
+        #expect(paths == [
+            "PUT /v1/threads/fb_abc/uploads/\(message.idempotencyKey)-0",
+            "PUT /v1/threads/fb_abc/uploads/\(message.idempotencyKey)-1",
+            "POST /v1/threads/fb_abc/messages",
+        ])
+        #expect(transport.requests[0].value(forHTTPHeaderField: "Content-Type") == "image/jpeg")
+        #expect(transport.requests[0].value(forHTTPHeaderField: "X-Rater-Reporter") != nil)
+
+        let body = try JSONSerialization.jsonObject(with: try #require(transport.requests[2].httpBody)) as? [String: Any]
+        #expect(body?["attachments"] as? [String] == ["\(message.idempotencyKey)-0", "\(message.idempotencyKey)-1"])
+        #expect(body?["body"] as? String == "")
+    }
+
+    @Test("a failed upload keeps the whole message, pictures included, queued")
+    func failedUploadQueues() async throws {
+        let transport = MockTransport()
+        transport.alwaysFails = URLError(.notConnectedToInternet)
+        let outbox = makeOutbox()
+        let message = try pendingWithImages(1, body: "see picture")
+        await #expect(throws: RaterError.self) {
+            _ = try await makeService(transport, outbox: outbox).send(message)
+        }
+        let queued = try #require(await outbox.pending().first)
+        #expect(queued.images?.first?.uploadKey == "\(message.idempotencyKey)-0")
+        #expect(queued.images?.first?.data == Data([0xFF, 0xD8, 0xFF]))
+    }
+
+    @Test("a message queued before pictures existed still decodes")
+    func decodesLegacyQueuedMessage() throws {
+        let legacy = #"{"idempotencyKey":"key-1","threadID":"fb_abc","body":"hi","queuedAt":0,"attempts":1}"#
+        let message = try JSONDecoder.rater.decode(PendingMessage.self, from: Data(legacy.utf8))
+        #expect(message.images == nil)
+        #expect(message.body == "hi")
+    }
+
+    @Test("an image-only draft can be sent; an empty one can't")
+    @MainActor
+    func imageOnlyDraft() {
+        let model = ConversationThreadModel(threadID: "fb_abc", summary: nil)
+        #expect(!model.canSend)
+        model.draftImages = [Attachment(data: Data([1]), contentType: "image/jpeg", thumbnail: nil)]
+        #expect(model.canSend)
+    }
+
+    @Test("makes web addresses, emails and phone numbers tappable, and nothing else")
+    func linksInText() {
+        let text = "See https://example.com/help. Mail me@example.com or call +1 415 555 0100. javascript:alert(1)"
+        let attributed = LinkedText.attributed(text)
+        let links = attributed.runs.compactMap(\.link).map(\.absoluteString)
+        #expect(links.contains("https://example.com/help"))
+        #expect(links.contains("mailto:me@example.com"))
+        #expect(links.contains { $0.hasPrefix("tel:") })
+        #expect(!links.contains { $0.lowercased().hasPrefix("javascript") })
+        #expect(String(attributed.characters) == text)
+    }
+}
