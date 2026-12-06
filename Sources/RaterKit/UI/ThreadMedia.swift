@@ -273,14 +273,17 @@ struct ComposerPhotoButton: View {
     @State private var isProcessing = false
 
     var body: some View {
-        PhotosPicker(
+        // PhotosPicker's label closure isn't MainActor-isolated on older SDKs, so read
+        // state up front — the same as AttachmentPicker.
+        let processing = isProcessing
+        return PhotosPicker(
             selection: $selection,
             maxSelectionCount: max(maxCount - images.count, 1),
             matching: .images,
             photoLibrary: .shared()
         ) {
             Group {
-                if isProcessing {
+                if processing {
                     ProgressView()
                 } else {
                     Image(systemName: "photo.on.rectangle.angled")
