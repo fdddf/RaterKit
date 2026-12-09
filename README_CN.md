@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-App 评分引导 + 用户反馈收集的 iOS 客户端。Swift Package，iOS 17+，纯 SwiftUI，零三方依赖。
+App 评分引导 + 用户反馈收集的 iOS 与 macOS 客户端。Swift Package，iOS 17+ / macOS 14+，纯 SwiftUI，零三方依赖。
 
 在你自定义的时机弹出预询问，把「去评分」和「意见反馈」两个选项并排给所有用户：评分跳 App Store 写评价页，反馈打开内建表单（邮箱 + 正文 + 截图 + 设备/版本信息）。不按用户的好恶分流 —— 只把满意用户引去评分属于 review gating，会被审核以 5.6.1 拒掉。
 
@@ -73,7 +73,7 @@ await Rater.shared.presentPrompt()        // 强制弹，绕过规则（设置�
 Rater.shared.presentFeedbackForm()        // 直接打开反馈表单
 ```
 
-SwiftUI 挂载：根视图加 `.raterPrompt()`。设置页若本身是 sheet，它盖在根视图之上，从里面弹出的评分卡会被画在看不见的地方——改用两个独立入口：评分行用 `.raterRatingPrompt(isPresented:)`，反馈行用 `.raterFeedbackSheet(isPresented:)`，两者都自带弹出层，不依赖 `.raterPrompt()`。UIKit 宿主用 `RaterUIKitPresenter`。
+SwiftUI 挂载：根视图加 `.raterPrompt()`。设置页若本身是 sheet，它盖在根视图之上，从里面弹出的评分卡会被画在看不见的地方——改用两个独立入口：评分行用 `.raterRatingPrompt(isPresented:)`，反馈行用 `.raterFeedbackSheet(isPresented:)`，两者都自带弹出层，不依赖 `.raterPrompt()`。UIKit 宿主用 `RaterUIKitPresenter`（仅 iOS）。Mac 上评分卡和反馈表单以 sheet 形式出现在所挂载的窗口上。
 
 ## 会话
 

@@ -69,7 +69,7 @@ enum ThreadImageSource: Identifiable, Equatable {
 struct ThreadImageGrid: View {
     let sources: [ThreadImageSource]
     let load: (ThreadAttachment) async throws -> Data
-    let onOpen: (UIImage) -> Void
+    let onOpen: (PlatformImage) -> Void
 
     private let single = CGSize(width: 220, height: 260)
     private let tile: CGFloat = 108
@@ -95,11 +95,11 @@ struct ThreadImageGrid: View {
 private struct ThreadImageTile: View {
     let source: ThreadImageSource
     let load: (ThreadAttachment) async throws -> Data
-    let onOpen: (UIImage) -> Void
+    let onOpen: (PlatformImage) -> Void
     /// A lone picture keeps its aspect ratio; grid tiles are filled squares.
     let fit: Bool
 
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
 
     var body: some View {
@@ -109,9 +109,9 @@ private struct ThreadImageTile: View {
                     onOpen(image)
                 } label: {
                     if fit {
-                        Image(uiImage: image).resizable().scaledToFit()
+                        Image(platformImage: image).resizable().scaledToFit()
                     } else {
-                        Image(uiImage: image).resizable().scaledToFill()
+                        Image(platformImage: image).resizable().scaledToFill()
                             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                     }
                 }
@@ -119,7 +119,7 @@ private struct ThreadImageTile: View {
                 .accessibilityLabel(Text("rater.thread.photo", bundle: .module))
             } else {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color.raterSecondaryFill)
                     .frame(width: fit ? 160 : nil, height: fit ? 160 : nil)
                     .overlay {
                         if failed {
@@ -152,7 +152,7 @@ private struct ThreadImageTile: View {
             // Decoding a full-size JPEG is worth keeping off the main thread while
             // the transcript scrolls.
             let decoded = await Task.detached(priority: .userInitiated) {
-                UIImage(data: data)?.preparingForDisplay()
+                PlatformImage(data: data)?.rater_preparedForDisplay()
             }.value
             if let decoded { image = decoded } else { failed = true }
         } catch is CancellationError {
@@ -168,12 +168,12 @@ private struct ThreadImageTile: View {
 /// A picture someone tapped, for the full-screen viewer.
 struct ViewedImage: Identifiable {
     let id = UUID()
-    let image: UIImage
+    let image: PlatformImage
 }
 
 /// One picture on black: pinch or double-tap to zoom, share it, swipe the close button.
 struct ThreadImageViewer: View {
-    let image: UIImage
+    let image: PlatformImage
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var settledScale: CGFloat = 1
@@ -184,7 +184,7 @@ struct ThreadImageViewer: View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
 
-            Image(uiImage: image)
+            Image(platformImage: image)
                 .resizable()
                 .scaledToFit()
                 .scaleEffect(scale)
@@ -236,8 +236,8 @@ struct ThreadImageViewer: View {
                 Spacer()
 
                 ShareLink(
-                    item: Image(uiImage: image),
-                    preview: SharePreview(Text("rater.thread.photo", bundle: .module), image: Image(uiImage: image))
+                    item: Image(platformImage: image),
+                    preview: SharePreview(Text("rater.thread.photo", bundle: .module), image: Image(platformImage: image))
                 ) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.body.weight(.semibold))
@@ -334,8 +334,8 @@ struct ComposerImageStrip: View {
                     ZStack(alignment: .topTrailing) {
                         Group {
                             if let data = attachment.thumbnail ?? Optional(attachment.data),
-                               let image = UIImage(data: data) {
-                                Image(uiImage: image).resizable().scaledToFill()
+                               let image = PlatformImage(data: data) {
+                                Image(platformImage: image).resizable().scaledToFill()
                             } else {
                                 Color.secondary.opacity(0.2)
                             }

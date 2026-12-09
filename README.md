@@ -2,7 +2,7 @@
 
 [中文](README_CN.md)
 
-Rating prompts and user feedback for iOS, done once and shared across your apps. Swift Package, iOS 17+, pure SwiftUI, no third-party dependencies.
+Rating prompts and user feedback for iOS, done once and shared across your apps. Swift Package, iOS 17+ and macOS 14+, pure SwiftUI, no third-party dependencies.
 
 Ask at a moment you choose, and offer both ways to be heard side by side: rate the app on the App Store, or send feedback through a built-in form — message, screenshots, email, and device details. Everyone sees both choices; nothing is filtered by how the user feels, which App Review rejects as review gating (Guideline 5.6.1).
 
@@ -73,7 +73,7 @@ await Rater.shared.presentPrompt()        // force the prompt, bypassing rules (
 Rater.shared.presentFeedbackForm()        // open the feedback form directly
 ```
 
-In SwiftUI, attach `.raterPrompt()` to your root view. A settings screen presented as a sheet is *above* that root, so a prompt raised from inside one would be drawn where nobody can see it: use the two standalone entries instead — `.raterRatingPrompt(isPresented:)` for a "Rate this app" row and `.raterFeedbackSheet(isPresented:)` for "Send feedback". Both present themselves and neither depends on `.raterPrompt()`. UIKit hosts use `RaterUIKitPresenter`.
+In SwiftUI, attach `.raterPrompt()` to your root view. A settings screen presented as a sheet is *above* that root, so a prompt raised from inside one would be drawn where nobody can see it: use the two standalone entries instead — `.raterRatingPrompt(isPresented:)` for a "Rate this app" row and `.raterFeedbackSheet(isPresented:)` for "Send feedback". Both present themselves and neither depends on `.raterPrompt()`. UIKit hosts use `RaterUIKitPresenter` (iOS only). On the Mac the prompt and the form open as sheets on the window they are attached to.
 
 ## Conversations
 

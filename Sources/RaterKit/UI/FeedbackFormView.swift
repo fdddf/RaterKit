@@ -27,7 +27,7 @@ struct FeedbackFormView: View {
             }
             .navigationTitle(context.copy.feedbackTitle
                 ?? String(localized: "rater.form.title", defaultValue: "Feedback", bundle: .module))
-            .navigationBarTitleDisplayMode(.inline)
+            .raterInlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "rater.form.cancel", defaultValue: "Cancel", bundle: .module)) {
@@ -113,8 +113,7 @@ struct FeedbackFormView: View {
                     text: Binding(get: { draft.email ?? "" }, set: { draft.email = $0 })
                 )
                 .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
+                .raterEmailField()
                 .autocorrectionDisabled()
             } header: {
                 HStack {

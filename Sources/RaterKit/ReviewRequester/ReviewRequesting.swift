@@ -1,6 +1,8 @@
 import StoreKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Seam for triggering the system review prompt, so tests can record calls instead.
 @MainActor
@@ -19,14 +21,22 @@ public struct StoreKitReviewRequester: ReviewRequesting {
     public init() {}
 
     public func requestReview() async {
+        #if canImport(UIKit)
         guard let scene = Self.activeScene() else { return }
         AppStore.requestReview(in: scene)
+        #else
+        guard let controller = NSApp.keyWindow?.contentViewController ?? NSApp.mainWindow?.contentViewController
+        else { return }
+        AppStore.requestReview(in: controller)
+        #endif
     }
 
+    #if canImport(UIKit)
     static func activeScene() -> UIWindowScene? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
     }
+    #endif
 }
 
 /// Wraps SwiftUI's `requestReview` environment action.
@@ -53,7 +63,7 @@ public extension Rater {
               let url = URL(string: "https://apps.apple.com/app/id\(appStoreID)?action=write-review")
         else { return false }
 
-        UIApplication.shared.open(url)
+        PlatformApp.open(url)
         return true
     }
 }

@@ -22,16 +22,23 @@ struct RatingPromptView: View {
 
     var body: some View {
         ZStack {
+            // A Mac sheet dims its window already, and is the card's size.
+            #if os(iOS)
             Color.black
                 .opacity(isVisible ? theme.scrimOpacity : 0)
                 .ignoresSafeArea()
                 .onTapGesture { close { onDismiss(false) } }
                 .accessibilityHidden(true)
+            #endif
 
             card
                 .scaleEffect(isVisible ? 1 : 0.92)
                 .opacity(isVisible ? 1 : 0)
+                #if os(iOS)
                 .padding(.horizontal, 32)
+                #else
+                .frame(width: 360)
+                #endif
         }
         .onAppear {
             withAnimation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.18)) {

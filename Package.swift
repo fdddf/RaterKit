@@ -6,7 +6,8 @@ let package = Package(
     name: "RaterKit",
     defaultLocalization: "en",
     platforms: [
-        .iOS(.v17)
+        .iOS(.v17),
+        .macOS(.v14)
     ],
     products: [
         .library(name: "RaterKit", targets: ["RaterKit"])

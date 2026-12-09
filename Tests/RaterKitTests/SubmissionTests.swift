@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-import UIKit
+import CoreGraphics
+import ImageIO
 @testable import RaterKit
 
 private let endpoint = URL(string: "https://example.test")!
@@ -244,7 +245,7 @@ struct OutboxTests {
     }
 }
 
-/// UIGraphicsImageRenderer is main-thread only, so the whole suite runs on the main actor.
+/// Image drawing is main-thread only on iOS, so the whole suite runs on the main actor.
 @Suite("Screenshot compression")
 @MainActor
 struct AttachmentTests {
@@ -254,8 +255,8 @@ struct AttachmentTests {
         let big = makeImage(width: 3000, height: 2000)
         let attachment = try RaterKit.Attachment.make(from: big, maxDimension: 800)
 
-        let decoded = try #require(UIImage(data: attachment.data))
-        #expect(max(decoded.size.width, decoded.size.height) <= 800)
+        let decoded = try #require(pixelSize(of: attachment.data))
+        #expect(max(decoded.width, decoded.height) <= 800)
         #expect(attachment.contentType == "image/jpeg")
     }
 
@@ -264,8 +265,8 @@ struct AttachmentTests {
         let small = makeImage(width: 100, height: 100)
         let attachment = try RaterKit.Attachment.make(from: small, maxDimension: 1600)
 
-        let decoded = try #require(UIImage(data: attachment.data))
-        #expect(decoded.size.width == 100)
+        let decoded = try #require(pixelSize(of: attachment.data))
+        #expect(decoded.width == 100)
     }
 
     @Test("scaling preserves the aspect ratio")
@@ -273,8 +274,8 @@ struct AttachmentTests {
         let wide = makeImage(width: 2000, height: 1000)
         let attachment = try RaterKit.Attachment.make(from: wide, maxDimension: 500)
 
-        let decoded = try #require(UIImage(data: attachment.data))
-        #expect(abs(decoded.size.width / decoded.size.height - 2.0) < 0.02)
+        let decoded = try #require(pixelSize(of: attachment.data))
+        #expect(abs(decoded.width / decoded.height - 2.0) < 0.02)
     }
 
     @Test("output fits inside the server's 5 MB cap")
@@ -301,17 +302,33 @@ struct AttachmentTests {
 
 // MARK: - Helpers
 
+/// Drawn with Core Graphics so the same image comes out on iOS and the Mac.
 @MainActor
-private func makeImage(width: CGFloat, height: CGFloat) -> UIImage {
-    let size = CGSize(width: width, height: height)
-    let format = UIGraphicsImageRendererFormat.default()
-    format.scale = 1
-    return UIGraphicsImageRenderer(size: size, format: format).image { context in
-        UIColor.systemTeal.setFill()
-        context.fill(CGRect(origin: .zero, size: size))
-        UIColor.systemPink.setFill()
-        context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height / 2))
-    }
+private func makeImage(width: CGFloat, height: CGFloat) -> PlatformImage {
+    let context = CGContext(
+        data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    )!
+    context.setFillColor(CGColor(red: 0.2, green: 0.7, blue: 0.75, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.setFillColor(CGColor(red: 1, green: 0.2, blue: 0.4, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height / 2))
+    let cgImage = context.makeImage()!
+    #if canImport(UIKit)
+    return PlatformImage(cgImage: cgImage)
+    #else
+    return PlatformImage(cgImage: cgImage, size: CGSize(width: width, height: height))
+    #endif
+}
+
+/// The encoded image's size in pixels.
+private func pixelSize(of data: Data) -> CGSize? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+          let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+    else { return nil }
+    return CGSize(width: width, height: height)
 }
 
 private func makeAttachment() -> RaterKit.Attachment {

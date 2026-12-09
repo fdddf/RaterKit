@@ -1,7 +1,9 @@
 import Foundation
 import Network
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import os
 
 /// RaterKit's main entry point.
@@ -466,7 +468,7 @@ public final class Rater {
     private func observeForeground() {
         guard foregroundObserver == nil else { return }
         foregroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+            forName: PlatformApp.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.flushConversations()

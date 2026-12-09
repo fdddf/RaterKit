@@ -119,7 +119,7 @@ public struct RaterConversationsView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .listStyle(.insetGrouped)
+        .raterGroupedList()
     }
 }
 
@@ -215,6 +215,7 @@ struct RaterConversationsSheetModifier: ViewModifier {
                         }
                     }
             }
+            .raterSheetSize()
         }
     }
 }

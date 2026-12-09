@@ -78,8 +78,8 @@ struct AttachmentPicker: View {
         ZStack(alignment: .topTrailing) {
             Group {
                 if let data = attachment.thumbnail ?? attachment.data as Data?,
-                   let image = UIImage(data: data) {
-                    Image(uiImage: image)
+                   let image = PlatformImage(data: data) {
+                    Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
                 } else {

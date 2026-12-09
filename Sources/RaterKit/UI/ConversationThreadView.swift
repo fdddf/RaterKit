@@ -39,10 +39,11 @@ struct ConversationThreadView: View {
             }
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .raterInlineTitle()
         .task { await model.run() }
-        .fullScreenCover(item: $viewedImage) { viewed in
+        .raterFullScreenCover(item: $viewedImage) { viewed in
             ThreadImageViewer(image: viewed.image)
+                .raterSheetSize(minWidth: 720, minHeight: 540)
         }
         .confirmationDialog(
             Text("rater.thread.notSent", bundle: .module),
@@ -236,7 +237,7 @@ struct ConversationThreadView: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
+                    .fill(Color.raterSecondaryFill)
             )
 
             Button {
@@ -290,7 +291,7 @@ private struct Bubble<Media: View, Content: View, Footer: View>: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(isMine ? accent : Color(.secondarySystemBackground))
+                    .fill(isMine ? accent : Color.raterSecondaryFill)
             )
             .opacity(isFaded ? 0.6 : 1)
     }

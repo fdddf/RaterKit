@@ -85,6 +85,7 @@ struct RaterHostModifier: ViewModifier {
                         onSubmit: { try await rater.submit($0) },
                         onDismiss: { rater.dismissFeedback() }
                     )
+                    .raterSheetSize()
                 }
             }
     }
@@ -120,6 +121,7 @@ struct RaterFeedbackSheetModifier: ViewModifier {
                     onSubmit: { try await rater.submit($0) },
                     onDismiss: { self.context = nil }
                 )
+                .raterSheetSize()
             }
             .onChange(of: context == nil) { _, dismissed in
                 if dismissed { isPresented = false }
@@ -157,7 +159,7 @@ struct RaterPromptSheetModifier: ViewModifier {
                 // The card animates itself in; the cover it rides on should not slide.
                 withoutPresentationAnimation { copy = fetched }
             }
-            .fullScreenCover(isPresented: isCardPresented, onDismiss: openFeedbackIfAsked) {
+            .raterFullScreenCover(isPresented: isCardPresented, onDismiss: openFeedbackIfAsked) {
                 if let copy {
                     RatingPromptView(
                         copy: copy,

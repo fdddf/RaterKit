@@ -25,7 +25,11 @@ public struct DeviceInfo: Sendable, Equatable {
         // Deliberately avoids UIDevice: it is @MainActor-isolated, and `current` is a
         // lazy static whose first access may well happen off the main thread.
         let os = ProcessInfo.processInfo.operatingSystemVersion
+        #if os(macOS)
+        let osName = "macOS"
+        #else
         let osName = identifier.hasPrefix("iPad") ? "iPadOS" : "iOS"
+        #endif
         systemVersion = "\(osName) \(os.majorVersion).\(os.minorVersion)"
             + (os.patchVersion > 0 ? ".\(os.patchVersion)" : "")
 
@@ -43,16 +47,22 @@ public struct DeviceInfo: Sendable, Equatable {
     }
 
     /// Reads `hw.machine`. In the Simulator that reports the host Mac's architecture,
-    /// so the Simulator-provided environment variable wins when present.
+    /// so the Simulator-provided environment variable wins when present. On a Mac
+    /// `hw.machine` is just "arm64"; `hw.model` names the machine ("Mac15,3").
     private static func hardwareIdentifier() -> String {
         if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] {
             return simulated
         }
+        #if os(macOS)
+        let key = "hw.model"
+        #else
+        let key = "hw.machine"
+        #endif
         var size = 0
-        sysctlbyname("hw.machine", nil, &size, nil, 0)
+        sysctlbyname(key, nil, &size, nil, 0)
         guard size > 0 else { return "unknown" }
         var bytes = [UInt8](repeating: 0, count: size)
-        sysctlbyname("hw.machine", &bytes, &size, nil, 0)
+        sysctlbyname(key, &bytes, &size, nil, 0)
         return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 
